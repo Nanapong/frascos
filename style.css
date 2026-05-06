@@ -1,0 +1,48 @@
+* {
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body {
+    background: linear-gradient(145deg, #1a2a33 0%, #0d1a20 100%);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 0;
+    padding: 20px;
+}
+
+.container {
+    background: rgba(25, 35, 45, 0.5);
+    backdrop-filter: blur(8px);
+    border-radius: 3rem;
+    padding: 2rem 2rem;
+    box-shadow: 0 20px 35px rgba(0, 0, 0, 0.4);
+}
+
+.flasks {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 2.5rem;
+}
+
+canvas {
+    display: block;
+    border-radius: 2.5rem 2.5rem 1.8rem 1.8rem;
+    box-shadow: 0 12px 25px rgba(0, 0, 0, 0.5);
+    background: #eef2f8;
+    cursor: default;
+}
+
+@media (max-width: 500px) {
+    .flasks {
+        gap: 1rem;
+    }
+    
+    .container {
+        padding: 1rem;
+    }
+}

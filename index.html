@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Frascos - Enche e Esvazia Sozinho</title>
+    <style>
+        * {
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background: linear-gradient(145deg, #1a2a33 0%, #0d1a20 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            background: rgba(25, 35, 45, 0.5);
+            backdrop-filter: blur(8px);
+            border-radius: 3rem;
+            padding: 2rem 2rem;
+            box-shadow: 0 20px 35px rgba(0, 0, 0, 0.4);
+        }
+
+        .flasks {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: flex-end;
+            gap: 2.5rem;
+        }
+
+        canvas {
+            display: block;
+            border-radius: 2.5rem 2.5rem 1.8rem 1.8rem;
+            box-shadow: 0 12px 25px rgba(0, 0, 0, 0.5);
+            background: #eef2f8;
+            cursor: default;
+        }
+
+        @media (max-width: 500px) {
+            .flasks { gap: 1rem; }
+            .container { padding: 1rem; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="flasks">
+        <canvas id="flaskBlue" width="170" height="230" style="width:170px; height:230px"></canvas>
+        <canvas id="flaskYellow" width="170" height="230" style="width:170px; height:230px"></canvas>
+    </div>
+</div>
+
+<script>
+    (function() {
+        // Estados dos líquidos (soma sempre 100)
+        let blueLevel = 100;
+        let yellowLevel = 0;
+        
+        // Controle automático
+        let blueRising = false;  // false = azul está esvaziando, amarelo enchendo
+        let autoEnabled = true;
+        let lastTime = null;
+        let animId = null;
+        
+        // Velocidade: 25% por segundo (suave e visível)
+        const RATE = 25;
+        
+        // Canvas e contextos
+        const blueCanvas = document.getElementById('flaskBlue');
+        const yellowCanvas = document.getElementById('flaskYellow');
+        const ctxBlue = blueCanvas.getContext('2d');
+        const ctxYellow = yellowCanvas.getContext('2d');
+        
+        const W = 170, H = 230;
+        
+        // Geometria dos frascos
+        const neckTop = 22;
+        const neckBottom = 52;
+        const neckW = 42;
+        const neckX = (W - neckW) / 2;
+        const bodyTop = 52;
+        const bodyBottom = H - 16;
+        const bodyLeft = 26;
+        const bodyRight = W - 26;
+        const bodyW = bodyRight - bodyLeft;
+        const bodyH = bodyBottom - bodyTop;
+        
+        // Helper roundRect
+        if (!CanvasRenderingContext2D.prototype.roundRect) {
+            CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+                if (w < 2 * r) r = w / 2;
+                if (h < 2 * r) r = h / 2;
+                this.moveTo(x + r, y);
+                this.lineTo(x + w - r, y);
+                this.quadraticCurveTo(x + w, y, x + w, y + r);
+                this.lineTo(x + w, y + h - r);
+                this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+                this.lineTo(x + r, y + h);
+                this.quadraticCurveTo(x, y + h, x, y + h - r);
+                this.lineTo(x, y + r);
+                this.quadraticCurveTo(x, y, x + r, y);
+                return this;
+            };
+        }
+        
+        // Desenha o frasco vazio (vidro)
+        function drawEmptyFlask(ctx) {
+            ctx.clearRect(0, 0, W, H);
+            
+            // Sombra
+            ctx.shadowColor = "rgba(0,0,0,0.3)";
+            ctx.shadowBlur = 5;
+            ctx.shadowOffsetX = 2;
+            ctx.shadowOffsetY = 2;
+            
+            // Corpo
+            ctx.beginPath();
+            ctx.roundRect(bodyLeft, bodyTop, bodyW, bodyH, 22);
+            ctx.roundRect(neckX, neckTop, neckW, neckBottom - neckTop, 10);
+            ctx.fillStyle = "rgba(245, 250, 255, 0.35)";
+            ctx.fill();
+            ctx.strokeStyle = "#b0c4de";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            
+            // Brilho
+            ctx.beginPath();
+            ctx.roundRect(bodyLeft + 5, bodyTop + 5, 10, bodyH - 12, 6);
+            ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+            ctx.fill();
+            
+            // Base arredondada
+            ctx.beginPath();
+            ctx.ellipse(W/2, bodyBottom - 4, bodyW/2 + 3, 12, 0, 0, Math.PI*2);
+            ctx.fillStyle = "rgba(220, 235, 250, 0.4)";
+            ctx.fill();
+            
+            ctx.shadowColor = "transparent";
+            
+            // Tampa/rolha
+            ctx.fillStyle = "#b87c48";
+            ctx.beginPath();
+            ctx.roundRect(neckX + 10, neckTop - 6, neckW - 20, 8, 3);
+            ctx.fill();
+            ctx.fillStyle = "#7a4a2a";
+            ctx.fillRect(neckX + 13, neckTop - 4, neckW - 26, 5);
+        }
+        
+        // Desenha o líquido
+        function drawLiquid(ctx, level, colorType) {
+            if (level <= 0) return;
+            
+            const maxHeight = bodyH - 4;
+            let fillHeight = (level / 100) * maxHeight;
+            let liquidTop = bodyBottom - fillHeight;
+            if (liquidTop < bodyTop) liquidTop = bodyTop;
+            
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(bodyLeft, bodyTop, bodyW, bodyH, 22);
+            ctx.clip();
+            
+            let grad;
+            if (colorType === 'blue') {
+                grad = ctx.createLinearGradient(bodyLeft, liquidTop, bodyRight, bodyBottom);
+                grad.addColorStop(0, '#3a7ef0');
+                grad.addColorStop(0.6, '#1e5ac9');
+                grad.addColorStop(1, '#0f3d8a');
+            } else {
+                grad = ctx.createLinearGradient(bodyLeft, liquidTop, bodyRight, bodyBottom);
+                grad.addColorStop(0, '#ffe070');
+                grad.addColorStop(0.5, '#f5c030');
+                grad.addColorStop(1, '#d49a10');
+            }
+            ctx.fillStyle = grad;
+            ctx.fillRect(bodyLeft, liquidTop, bodyW, bodyBottom - liquidTop);
+            
+            // Brilho na superficie
+            ctx.beginPath();
+            ctx.moveTo(bodyLeft + 6, liquidTop);
+            ctx.lineTo(bodyRight - 8, liquidTop);
+            ctx.lineTo(bodyRight - 14, liquidTop - 2);
+            ctx.lineTo(bodyLeft + 10, liquidTop - 2);
+            ctx.fillStyle = "rgba(255, 255, 210, 0.6)";
+            ctx.fill();
+            
+            ctx.restore();
+        }
+        
+        // Renderiza tudo
+        function render() {
+            drawEmptyFlask(ctxBlue);
+            drawLiquid(ctxBlue, blueLevel, 'blue');
+            
+            drawEmptyFlask(ctxYellow);
+            drawLiquid(ctxYellow, yellowLevel, 'yellow');
+        }
+        
+        // Atualiza os níveis com base no tempo
+        function updateLevels(deltaSec) {
+            if (!autoEnabled) return;
+            if (deltaSec > 0.05) deltaSec = 0.05;
+            
+            let change = RATE * deltaSec;
+            
+            if (blueRising) {
+                // Azul sobe, amarelo desce
+                let newBlue = blueLevel + change;
+                let newYellow = yellowLevel - change;
+                
+                if (newBlue >= 100) {
+                    blueLevel = 100;
+                    yellowLevel = 0;
+                    blueRising = false;
+                } else if (newYellow <= 0) {
+                    blueLevel = Math.min(100, blueLevel + change);
+                    yellowLevel = 0;
+                    blueRising = false;
+                } else {
+                    blueLevel = newBlue;
+                    yellowLevel = newYellow;
+                }
+            } else {
+                // Amarelo sobe, azul desce
+                let newYellow = yellowLevel + change;
+                let newBlue = blueLevel - change;
+                
+                if (newYellow >= 100) {
+                    yellowLevel = 100;
+                    blueLevel = 0;
+                    blueRising = true;
+                } else if (newBlue <= 0) {
+                    yellowLevel = Math.min(100, yellowLevel + change);
+                    blueLevel = 0;
+                    blueRising = true;
+                } else {
+                    yellowLevel = newYellow;
+                    blueLevel = newBlue;
+                }
+            }
+            
+            // Garantir limites
+            blueLevel = Math.min(100, Math.max(0, blueLevel));
+            yellowLevel = Math.min(100, Math.max(0, yellowLevel));
+            
+            // Forçar soma 100
+            if (Math.abs(blueLevel + yellowLevel - 100) > 0.01) {
+                yellowLevel = 100 - blueLevel;
+            }
+            
+            // Arredondamento visual
+            blueLevel = Math.round(blueLevel * 10) / 10;
+            yellowLevel = Math.round(yellowLevel * 10) / 10;
+        }
+        
+        // Loop de animação
+        function animate(nowMs) {
+            if (!lastTime) {
+                lastTime = nowMs;
+                requestAnimationFrame(animate);
+                render();
+                return;
+            }
+            
+            let deltaMs = Math.min(100, nowMs - lastTime);
+            let deltaSec = deltaMs / 1000;
+            
+            if (deltaSec > 0 && autoEnabled) {
+                updateLevels(deltaSec);
+                render();
+            } else {
+                render();
+            }
+            
+            lastTime = nowMs;
+            animId = requestAnimationFrame(animate);
+        }
+        
+        // Iniciar animação
+        lastTime = null;
+        animId = requestAnimationFrame(animate);
+        
+        // Limpeza ao fechar (opcional)
+        window.addEventListener('beforeunload', () => {
+            if (animId) cancelAnimationFrame(animId);
+        });
+    })();
+</script>
+</body>
+</html>
